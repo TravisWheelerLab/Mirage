@@ -621,6 +621,22 @@ sub UseFastMap
     my @SpalnChrs;
     foreach my $chr (keys %RangesByChr) {
 
+	# 2026-12-31 Joy Ziteng https://github.com/TravisWheelerLab/Mirage
+	# Issue #81: the chromosome names coming out of the GTF do not always
+	# match the ones in the .chrom.sizes file — '18' versus 'chr18' being the
+	# classic case, as noted further down this file. When they do not match,
+	# $ChrSizes{$chr} is undef and every Min()/Max() below it warned
+	# "Use of uninitialized value $b in numeric lt" (Bureaucracy.pm line 93).
+	# Apply the same chrN/chrN rescue that the other loop in this file uses,
+	# and skip the chromosome when neither name is known.
+	if (!$ChrSizes{$chr}) {
+	    if ($ChrSizes{'chr'.$chr}) {
+		$chr = 'chr'.$chr;
+	    } else {
+		next;
+	    }
+	}
+
 	my @Ranges = split(/\//,$RangesByChr{$chr});
 
 	# We'll need to put our values into these arrays so we can make sure
@@ -4173,6 +4189,19 @@ sub GetSpalnSfetchRanges
     my @RangeStarts = @{$starts_ref};
     my @RangeEnds   = @{$ends_ref};
     my $num_ranges  = scalar(@RangeStarts);
+
+    # 2026-12-31 Joy Ziteng https://github.com/TravisWheelerLab/Mirage
+    # Issue #81: when nothing maps, the caller hands over two empty lists, and
+    # this function then (a) compared and decremented $RangeStarts[0] while it
+    # was still undef, and (b) wrote to $RangeEnds[$num_ranges-1], which is
+    # subscript -1 and therefore fatal ("Modification of non-creatable array
+    # value attempted"). Both surfaced as the flood of "Use of uninitialized
+    # value" warnings in the report. Returning empty ranges is the honest
+    # answer: there is nothing to fetch, and every caller indexes the returned
+    # arrays by $num_ranges.
+    if ($num_ranges == 0) {
+	return (\@RangeStarts,\@RangeEnds,0,0);
+    }
 
     my $strand = 1;
     $strand = -1 if ($RangeStarts[0] > $RangeEnds[0]);
